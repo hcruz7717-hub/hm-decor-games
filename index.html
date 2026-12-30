@@ -24,17 +24,17 @@
 <section class="hero"><div><h1>HM DECOR GAMES</h1><p>Foge dos produtos HM Decor, apanha estrelas e tenta alcançar a maior pontuação.</p></div><div class="prize"><small>PRÉMIO DO MÊS</small>Surpresa HM Decor 🎁</div></section>
 
 <section class="auth-panel" id="auth-panel">
-  <h2>Inscrição na competição</h2>
-  <p>Indica o teu nome de jogador e email. Vamos enviar-te um link seguro para entrares. Não precisas de criar uma palavra-passe.</p>
+  <h2>Entrar na competição</h2>
+  <p>Escreve o teu nome e email. Carrega em jogar e começa imediatamente. Não enviamos links de acesso.</p>
   <form id="signup-form">
     <div class="auth-fields">
-      <label>Nome de jogador<input id="player-name" name="player-name" maxlength="20" autocomplete="nickname" placeholder="Ex.: Joao123" required></label>
+      <label>Nome de jogador<input id="player-name" name="player-name" maxlength="20" minlength="3" autocomplete="nickname" placeholder="O teu nome" required></label>
       <label>Email<input id="player-email" name="player-email" type="email" autocomplete="email" placeholder="nome@email.com" required></label>
     </div>
-    <button id="send-link" type="submit">Enviar link de acesso</button>
+    <button id="send-link" type="submit">Guardar dados e jogar</button>
     <div class="auth-message" id="auth-message" role="status" aria-live="polite"></div>
   </form>
-  <div class="auth-session" id="auth-session" hidden><strong id="signed-in-label"></strong><button id="sign-out" type="button">Terminar sessão</button></div>
+  <div class="auth-session" id="auth-session" hidden><strong id="signed-in-label"></strong></div>
 </section>
 
 <section class="gamebox"><div class="pickers"><strong>Escolhe a tua personagem:</strong><button class="avatar active" id="male" type="button">👨 Homem</button><button class="avatar" id="female" type="button">👩 Mulher</button></div><div class="hud"><div class="stat">PONTUAÇÃO <b id="score">0</b></div><div class="stat">RECORDE <b id="best">0</b></div></div><canvas id="game" width="960" height="540" aria-label="Jogo HM Decor Games"></canvas><div class="touch-note">Desliza para a esquerda ou direita para mudar de corredor e fugir aos produtos.</div><div class="actions"><button class="btn" id="start" type="button">▶ Começar a jogar</button><button class="btn secondary" id="restart" type="button">↻ Recomeçar</button></div><div class="hint">Telemóvel: desliza para a esquerda ou direita para mudar de corredor.<br>Computador: usa as setas esquerda e direita.</div></section>
@@ -46,58 +46,53 @@
 const SUPABASE_URL = "https://adzgsmcpnsdddobwcpsr.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_kuXFpl0rEFLcHv_oL4r4WA_kVlNO9v6";
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-let currentUser = null;
+let currentPlayerId = null;
+let currentPlayerName = "";
 let submittedThisRun = false;
 const authMessage = document.getElementById("auth-message");
 function showAuthMessage(message){ if(authMessage) authMessage.textContent = message; }
 async function refreshLeaderboard(){
   const list=document.getElementById("leaderboard-list"); if(!list)return;
-  const {data,error}=await db.from("monthly_leaderboard").select("username,score").order("score",{ascending:false}).limit(20);
+  const {data,error}=await db.from("hm_monthly_leaderboard").select("username,score").order("score",{ascending:false}).limit(20);
   list.replaceChildren();
   if(error){const li=document.createElement("li");li.textContent="Não foi possível carregar a classificação.";list.appendChild(li);return;}
   if(!data || !data.length){const li=document.createElement("li");li.textContent="Ainda não há pontuações este mês. Sê o primeiro!";list.appendChild(li);return;}
   data.forEach((entry,index)=>{const li=document.createElement("li");li.textContent=(index+1)+". "+entry.username;const score=document.createElement("span");score.textContent=Number(entry.score).toLocaleString("pt-PT")+" pts";li.appendChild(score);list.appendChild(li);});
 }
-async function syncProfile(user){
-  const name=(user.user_metadata && user.user_metadata.username) || sessionStorage.getItem("hm_player_name") || (user.email||"jogador").split("@")[0];
-  const {error}=await db.from("profiles").upsert({id:user.id,username:name},{onConflict:"id"});
-  if(error) console.error("Perfil:",error.message);
+function activatePlayer(id,name,email){
+  currentPlayerId=id;currentPlayerName=name;
+  try{localStorage.setItem("hm_player",JSON.stringify({id,name,email}));}catch(_){}
+  document.getElementById("signup-form").hidden=true;
+  document.getElementById("auth-session").hidden=false;
+  document.getElementById("signed-in-label").textContent="A jogar como "+name;
+  document.getElementById("start").disabled=false;
+  showAuthMessage("Inscrição guardada. Já podes jogar!");
 }
 async function submitScore(value){
-  if(!currentUser || submittedThisRun || !Number.isFinite(value) || value<1)return;
+  if(!currentPlayerId || submittedThisRun || !Number.isFinite(value) || value<1)return;
   submittedThisRun=true;
-  const {error}=await db.from("scores").insert({user_id:currentUser.id,score:Math.floor(value)});
-  if(error){showAuthMessage("Não foi possível guardar a pontuação. Verifica a ligação e tenta novamente.");submittedThisRun=false;return;}
+  const {error}=await db.rpc("hm_submit_score",{p_player_id:currentPlayerId,p_score:Math.floor(value)});
+  if(error){showAuthMessage("Não foi possível guardar a pontuação: "+error.message);submittedThisRun=false;return;}
   showAuthMessage("Pontuação guardada na classificação mensal!");
   await refreshLeaderboard();
 }
-async function handleSession(session){
-  currentUser=session?.user||null;
-  const form=document.getElementById("signup-form");
-  const sessionBox=document.getElementById("auth-session");
-  const start=document.getElementById("start");
-  if(currentUser){
-    await syncProfile(currentUser);
-    if(form)form.hidden=true; if(sessionBox)sessionBox.hidden=false;
-    const label=document.getElementById("signed-in-label");if(label)label.textContent="Inscrição ativa: "+((currentUser.user_metadata&&currentUser.user_metadata.username)||currentUser.email);
-    if(start)start.disabled=false;showAuthMessage("Inscrição confirmada. Já podes jogar!");
-    await refreshLeaderboard();
-  }else{
-    if(form)form.hidden=false;if(sessionBox)sessionBox.hidden=true;if(start)start.disabled=true;
-    showAuthMessage("Inscreve-te para participares na classificação mensal.");
-  }
-}
 document.getElementById("signup-form").addEventListener("submit",async e=>{
-  e.preventDefault();const username=document.getElementById("player-name").value.trim();const email=document.getElementById("player-email").value.trim();
-  if(username.length<3){showAuthMessage("O nome de jogador deve ter pelo menos 3 caracteres.");return;}
-  const button=document.getElementById("send-link");button.disabled=true;showAuthMessage("A enviar o link de acesso...");
-  sessionStorage.setItem("hm_player_name",username);
-  const {error}=await db.auth.signInWithOtp({email,options:{emailRedirectTo:window.location.origin+window.location.pathname,data:{username},shouldCreateUser:true}});
-  button.disabled=false;showAuthMessage(error?"Não foi possível enviar o email: "+error.message:"Enviámos um link para "+email+". Abre o email e carrega no link para confirmar a inscrição.");
+  e.preventDefault();
+  const username=document.getElementById("player-name").value.trim();
+  const email=document.getElementById("player-email").value.trim().toLowerCase();
+  if(username.length<3 || username.length>20){showAuthMessage("O nome deve ter entre 3 e 20 caracteres.");return;}
+  const button=document.getElementById("send-link");button.disabled=true;showAuthMessage("A guardar os teus dados...");
+  const {data,error}=await db.rpc("hm_register_player",{p_username:username,p_email:email});
+  button.disabled=false;
+  if(error || !data){showAuthMessage("Não foi possível guardar a inscrição. "+(error?.message||"Tenta novamente."));return;}
+  activatePlayer(data,username,email);
 });
-document.getElementById("sign-out").addEventListener("click",async()=>{await db.auth.signOut();await handleSession(null);});
-db.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>handleSession(session),0);});
-db.auth.getSession().then(({data})=>handleSession(data.session));
+try{
+  const saved=JSON.parse(localStorage.getItem("hm_player")||"null");
+  if(saved?.id && saved?.name && saved?.email)activatePlayer(saved.id,saved.name,saved.email);
+  else document.getElementById("start").disabled=true;
+}catch(_){document.getElementById("start").disabled=true;}
+refreshLeaderboard();
 const c=document.getElementById('game'),ctx=c.getContext('2d');
 if(ctx && !ctx.roundRect){ctx.roundRect=function(x,y,w,h,r){r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);return this;};}const scoreEl=document.getElementById('score'),bestEl=document.getElementById('best'),rankEl=document.getElementById('rankscore');function readBest(){try{return +(window.localStorage.getItem('hmrunbest')||0)}catch(e){return 0}}
 function saveBest(value){try{window.localStorage.setItem('hmrunbest',String(value))}catch(e){}}
