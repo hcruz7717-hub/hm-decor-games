@@ -57,7 +57,7 @@ async function refreshLeaderboard(){
   list.replaceChildren();
   if(error){const li=document.createElement("li");li.textContent="Não foi possível carregar a classificação.";list.appendChild(li);return;}
   if(!data || !data.length){const li=document.createElement("li");li.textContent="Ainda não há pontuações este mês. Sê o primeiro!";list.appendChild(li);return;}
-  data.forEach((entry,index)=>{const li=document.createElement("li");li.textContent=(index+1)+". "+entry.username;const score=document.createElement("span");score.textContent=Number(entry.score).toLocaleString("pt-PT")+" pts";li.appendChild(score);list.appendChild(li);});
+  data.forEach((entry)=>{const li=document.createElement("li");li.textContent=entry.username;const score=document.createElement("span");score.textContent=Number(entry.score).toLocaleString("pt-PT")+" pts";li.appendChild(score);list.appendChild(li);});
 }
 function activatePlayer(id,name,email){
   currentPlayerId=id;currentPlayerName=name;
