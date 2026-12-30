@@ -246,7 +246,7 @@ function move(d){if(!running)return;if(d==='left')lane=Math.max(0,lane-1);if(d==
 const startBtn=document.getElementById('start');
 function startOrPause(){if(over || frame===0){reset();return;}if(running){running=false;startBtn.textContent='▶ Continuar';}else{running=true;startBtn.textContent='⏸ Pausar';}}
 function bindTap(el,action){let lastTouch=0;el.addEventListener('touchend',function(e){e.preventDefault();lastTouch=Date.now();action();},{passive:false});el.addEventListener('click',function(e){e.preventDefault();if(Date.now()-lastTouch<800)return;action();});}
-bindTap(startBtn,startOrPause);
+startBtn.addEventListener('click',function(e){e.preventDefault();startOrPause();});
 bindTap(document.getElementById('restart'),reset);
 function selectCharacter(value){character=value;document.getElementById('male').classList.toggle('active',value==='male');document.getElementById('female').classList.toggle('active',value==='female');drawBg();drawPlayer()}
 bindTap(document.getElementById('male'),()=>selectCharacter('male'));
